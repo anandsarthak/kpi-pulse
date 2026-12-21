@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KPI Pulse</title>
+<meta name="author" content="Sarthak Anand">
+<meta name="copyright" content="© 2026 Sarthak Anand. All rights reserved.">
+<meta name="description" content="KPI Pulse is a weekly business-metrics report builder. Load the sample store data or drop in your own CSV, and it detects dates, metrics and dimensions, shows KPI tiles with period-over-period change, a daily trend chart with anomaly markers, a driver breakdown, and writes a plain-English performance report you can copy. It looks like a crisp engineering datasheet in cobalt and white, like an automated analytics dashboard or executive summary generator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b0d12,#e9ecf6);--mute:light-dark(#4b5160,#a4abc0);--zone:light-dark(#eef2ff,#131a33);--line:light-dark(#d6dcf0,#252e4f);--cob:#1240e0;--cobi:light-dark(#1240e0,#7f9bff);--up:light-dark(#0b7a3e,#4ad08a);--down:light-dark(#c8102e,#ff6b7d);--warn:light-dark(#b45309,#fbbf24)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-weight:600;line-height:1.05;margin:0}
+.wrap{max-width:1240px;margin:0 auto;padding-inline:max(16px,4vw)}
+button,select,input{font:inherit;font-size:16px}
+button,select{min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 14px;cursor:pointer}
+button.pri{background:var(--cob);border-color:var(--cob);color:#fff;font-weight:600}
+:focus-visible{outline:3px solid var(--cobi);outline-offset:2px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.strip{background:var(--cob);color:#fff}
+.strip .wrap{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between;padding-block:12px}
+.brand{font:600 20px/1 "Space Grotesk",Inter,sans-serif;letter-spacing:-.01em}
+.brand small{font:500 14px Inter,sans-serif;opacity:.85;margin-left:10px}
+.src{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.src button,.src label.btn{background:transparent;border:1px solid rgba(255,255,255,.55);color:#fff;min-height:44px;border-radius:8px;padding:0 14px;display:inline-flex;align-items:center;cursor:pointer;font-size:15px}
+.src button[aria-pressed=true]{background:#fff;color:var(--cob);font-weight:600}
+.src input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+#srcname{font-size:14px;opacity:.9}
+</style>
+<header class="strip">
+  <div class="wrap">
+    <div class="brand">KPI Pulse<small>automated weekly performance report</small></div>
+    <div class="src">
+      <button id="useSample" aria-pressed="true">Sample store data</button>
+      <label class="btn" for="file">Upload CSV</label><input id="file" type="file" accept=".csv,text/csv">
+      <span id="srcname"></span>
+    </div>
+  </div>
+</header>
+
+<style>
+.hero{padding-block:clamp(20px,3vw,36px) 8px}
+.hero h1{font-size:clamp(28px,4.2vw,46px);max-width:24ch}
+.hero p{color:var(--mute);margin:10px 0 0;max-width:70ch}
+.ctrls{display:flex;flex-wrap:wrap;gap:10px 14px;margin-top:18px;align-items:end}
+.ctrls label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+#status{font-size:14px;color:var(--mute);margin-top:8px;min-height:22px}
+</style>
+<section class="wrap hero">
+  <h1 id="headline">Loading the sample store data…</h1>
+  <p id="subline"></p>
+  <div class="ctrls">
+    <label>Compare<select id="period">
+      <option value="1">Last week vs week before</option>
+      <option value="4" selected>Last 4 weeks vs prior 4</option>
+      <option value="13">Last 13 weeks vs prior 13</option>
+    </select></label>
+    <label>Trend metric<select id="metric"></select></label>
+    <label>Break down by<select id="dim"></select></label>
+  </div>
+  <div id="status" role="status"></div>
+</section>
+
+<style>
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:0;border-top:1px solid var(--line);border-left:1px solid var(--line);margin-top:14px}
+.tile{background:var(--bg);padding:14px 16px 10px;cursor:pointer;text-align:left;border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);border-radius:0;min-height:0;display:block;width:100%}
+.tile[aria-pressed=true]{background:var(--zone);box-shadow:inset 0 -3px 0 var(--cobi)}
+.tile .k{font-size:13px;color:var(--mute)}
+.tile .v{font:600 clamp(22px,2.4vw,28px)/1.15 "Space Grotesk",Inter,sans-serif;margin:4px 0 2px;font-variant-numeric:tabular-nums}
+.tile .d{font-size:13px;font-weight:600}
+.tile svg{display:block;width:100%;height:30px;margin-top:6px}
+.up{color:var(--up)}.down{color:var(--down)}.flat{color:var(--mute)}
+</style>
+<section class="wrap"><div class="tiles" id="tiles"></div></section>
+
+<style>
+.grid2{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px;margin-top:16px}
+@media(max-width:900px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--zone);border-radius:12px;padding:16px 18px}
+.panel h2{font-size:20px;margin-bottom:4px}
+.panel .note{font-size:13px;color:var(--mute);margin:0 0 8px}
+#trend{width:100%;height:300px;display:block}
+#trend text{font:12px Inter,sans-serif;fill:var(--mute)}
+.bars{display:grid;gap:8px;margin-top:6px}
+.bar{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) 6.5em;gap:8px;align-items:center;font-size:14px}
+.bar .track{position:relative;height:18px}
+.bar .track i{position:absolute;top:0;bottom:0;border-radius:3px}
+.bar .track b{position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:var(--line)}
+.bar .num{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+</style>
+<section class="wrap grid2">
+  <div class="panel">
+    <h2 id="trendTitle">Daily trend</h2>
+    <p class="note" id="trendNote">Bars: daily values. Line: 7-day average. Shaded: current period. Red dots: unusual days.</p>
+    <svg id="trend" role="img" aria-label="Daily trend chart"></svg>
+  </div>
+  <div class="panel">
+    <h2 id="drvTitle">What drove the change</h2>
+    <p class="note" id="drvNote"></p>
+    <div class="bars" id="bars"></div>
+  </div>
+</section>
+
+<style>
+.report{margin-top:16px;display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px}
+@media(max-width:900px){.report{grid-template-columns:minmax(0,1fr)}}
+.rhead{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:8px}
+#reportText{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:16px 18px;min-height:220px;max-height:680px;overflow:auto;font-size:15.5px}
+#engine{font-size:13px;color:var(--mute)}
+.anom{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.anom li{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px}
+.anom b{font-family:"Space Grotesk",Inter,sans-serif}
+</style>
+<section class="wrap report">
+  <div class="panel">
+    <div class="rhead">
+      <h2>Performance report</h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="pri" id="write">Write report</button>
+        <button id="copy">Copy</button>
+      </div>
+    </div>
+    <div id="engine"></div>
+    <div id="reportText" aria-live="polite"></div>
+  </div>
+  <div class="panel">
+    <h2>Unusual days</h2>
+    <p class="note">Days far from the same weekday over the previous four weeks (robust z-score above 4), for the trend metric.</p>
+    <ul class="anom" id="anoms"></ul>
+  </div>
+</section>
+
+<style>
+.profile{margin:16px auto 40px}
+.profile table{width:100%;border-collapse:collapse;font-size:14px}
+.profile th,.profile td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+.profile th{font-weight:600;color:var(--mute)}
+details{margin-top:12px}
+summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+.foot{font-size:13px;color:var(--mute);margin-top:10px}
+code{background:var(--bg);padding:1px 5px;border-radius:4px;font-size:14px}
+</style>
+<section class="wrap profile"><div class="panel">
+  <h2>How KPI Pulse read your data</h2>
+  <p class="note" id="profNote"></p>
+  <div class="scroll"><table><thead><tr><th>Column</th><th>Detected as</th><th>Example</th></tr></thead><tbody id="prof"></tbody></table></div>
+  <details>
+    <summary>Use your own data</summary>
+    <p>Upload any CSV with one row per day (or per day and segment). KPI Pulse needs a date column (e.g. <code>2025-03-01</code> or <code>3/1/2025</code>), at least one numeric column, and optionally text columns such as channel or region to break results down. Files stay in your browser.</p>
+    <p>Ratios are added automatically when matching columns exist: revenue ÷ orders → average order value, revenue ÷ ad spend → ROAS, ad spend ÷ new customers → CAC, orders ÷ sessions → conversion rate.</p>
+  </details>
+  <p class="foot">Sample store data is made up for this demo (a fictional online shop, Dec 2024 – Nov 2025, four channels, two regions).</p>
+</div></section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const S = {rows: [], cols: [], date: null, measures: [], dims: [], ratios: [], name: '', metric: null, dim: null, n: 4, daily: null, report: ''};
+
+/* ---------- parsing & detection ---------- */
+function parseDate(v) {
+  if (v == null) return null; v = String(v).trim();
+  let m = v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+  m = v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (m) return new Date(+m[3], +m[1] - 1, +m[2]);
+  return null;
+}
+const num = v => { if (v == null || v === '') return NaN; const x = +String(v).replace(/[$,%\s]/g, ''); return x; };
+const RATIO_RULES = [
+  {name: 'Avg order value', num: /^(revenue|sales|net_?sales)$/i, den: /^orders?$/i, fmt: 'money'},
+  {name: 'ROAS', num: /^(revenue|sales|net_?sales)$/i, den: /^(ad_?spend|spend|marketing_?spend)$/i, fmt: 'x'},
+  {name: 'CAC', num: /^(ad_?spend|spend|marketing_?spend)$/i, den: /^new_?customers$/i, fmt: 'money'},
+  {name: 'Conversion rate', num: /^orders?$/i, den: /^sessions?$/i, fmt: 'pct'}];
+function detect(rows) {
+  const cols = Object.keys(rows[0] || {}); const sample = rows.slice(0, 500);
+  let date = null; const measures = [], dims = [];
+  for (const c of cols) {
+    const vals = sample.map(r => r[c]).filter(v => v !== '' && v != null);
+    if (!vals.length) continue;
+    if (!date && vals.filter(v => parseDate(v)).length / vals.length > .9) { date = c; continue; }
+    if (vals.filter(v => !isNaN(num(v))).length / vals.length > .95) {
+      // per-unit prices, rates and ids do not add up across rows, so they are not KPIs
+      if (!/(^|[\s_])(unit[\s_]?price|price|rate|pct|percent|ratio|id)$/i.test(c.trim())) measures.push(c);
+      continue;
+    }
+    const u = new Set(rows.map(r => r[c])).size;
+    if (u >= 2 && u <= 40) dims.push(c);
+  }
+  const ratios = [];
+  for (const r of RATIO_RULES) {
+    const n = measures.find(m => r.num.test(m)), d = measures.find(m => r.den.test(m));
+    if (n && d) ratios.push({...r, n, d});
+  }
+  return {cols, date, measures, dims, ratios};
+}
+const label = c => c.replace(/_/g, ' ').replace(/^\w/, x => x.toUpperCase());
+const isMoney = c => /revenue|sales|spend|cost|cogs|discount|refund|amount|price|value|profit/i.test(c);
+
+/* ---------- formatting ---------- */
+const fmt = (v, kind) => {
+  if (v == null || !isFinite(v)) return '–';
+  if (kind === 'pct') return (v * 100).toFixed(1) + '%';
+  if (kind === 'x') return v.toFixed(2) + 'x';
+  const a = Math.abs(v), pre = (v < 0 ? '-' : '') + (kind === 'money' ? '$' : '');
+  if (a >= 1e6) return pre + (a / 1e6).toFixed(2) + 'M';
+  if (a >= 1e4) return pre + (a / 1e3).toFixed(1) + 'K';
+  if (kind === 'money') return pre + (a < 100 ? a.toFixed(2) : Math.round(a).toLocaleString('en-US'));
+  return pre + Math.round(a).toLocaleString('en-US');
+};
+const pctTxt = p => p == null || !isFinite(p) ? 'n/a' : (p >= 0 ? '+' : '') + (p * 100).toFixed(1) + '%';
+const dkey = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const nice = d => d.toLocaleDateString('en-US', {month: 'short', day: 'numeric'});
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+
+/* ---------- metrics engine ---------- */
+function metricDefs() {
+  return [...S.measures.map(m => ({id: m, name: label(m), kind: isMoney(m) ? 'money' : 'num', calc: t => t[m], good: /cac|churn|refund|return|cancel/i.test(m) ? -1 : /spend|cost|cogs|discount/i.test(m) ? 0 : 1})),
+          ...S.ratios.map(r => ({id: r.name, name: r.name, kind: r.fmt, calc: t => t[r.d] ? t[r.n] / t[r.d] : NaN, good: /CAC/.test(r.name) ? -1 : 1, ratio: r}))];
+}
+function sumRows(rows) { const t = {}; for (const m of S.measures) t[m] = 0; for (const r of rows) for (const m of S.measures) { const x = r._v[m]; if (!isNaN(x)) t[m] += x; } return t; }
+function windows() {
+  const last = S.maxDate;
+  // current window ends on the last date in the data, spans n full weeks
+  const end = last, start = addDays(end, -7 * S.n + 1), pEnd = addDays(start, -1), pStart = addDays(pEnd, -7 * S.n + 1);
+  return {start, end, pStart, pEnd};
+}
+const inWin = (r, a, b) => r._d >= a && r._d <= b;
+
+function compute() {
+  const W = windows(); S.W = W;
+  const cur = S.rows.filter(r => inWin(r, W.start, W.end)), prev = S.rows.filter(r => inWin(r, W.pStart, W.pEnd));
+  const tc = sumRows(cur), tp = sumRows(prev);
+  S.kpis = metricDefs().map(m => {
+    const a = m.calc(tc), b = m.calc(tp);
+    return {...m, cur: a, prev: b, chg: b ? (a - b) / Math.abs(b) : null};
+  });
+  // daily series for sparklines & trend
+  const byDay = new Map();
+  for (const r of S.rows) { const k = r._k; if (!byDay.has(k)) byDay.set(k, {d: r._d, rows: []}); byDay.get(k).rows.push(r); }
+  S.days = [...byDay.values()].sort((x, y) => x.d - y.d).map(x => ({d: x.d, t: sumRows(x.rows)}));
+  // weekly totals ending on max date (for sparklines)
+  S.weeks = [];
+  for (let i = 12; i >= 0; i--) {
+    const e = addDays(W.end, -7 * i), s = addDays(e, -6);
+    S.weeks.push(sumRows(S.rows.filter(r => inWin(r, s, e))));
+  }
+  S.cur = cur; S.prev = prev;
+}
+
+function drivers(m, dim) {
+  const groups = new Map();
+  const add = (rows, key) => { for (const r of rows) { const g = r[dim] || '(blank)'; if (!groups.has(g)) groups.set(g, {cur: [], prev: []}); groups.get(g)[key].push(r); } };
+  add(S.cur, 'cur'); add(S.prev, 'prev');
+  const out = [];
+  for (const [g, v] of groups) {
+    const a = m.calc(sumRows(v.cur)), b = m.calc(sumRows(v.prev));
+    out.push({g, cur: a, prev: b, delta: (isFinite(a) ? a : 0) - (isFinite(b) ? b : 0), chg: b ? (a - b) / Math.abs(b) : null});
+  }
+  return out.sort((x, y) => Math.abs(y.delta) - Math.abs(x.delta)).slice(0, 8);
+}
+
+// Segment-level warnings: a ratio metric (ROAS, CAC, conversion…) that moved the wrong way by 15%+ inside one segment
+function segmentWatch() {
+  if (!S.dim) return [];
+  const out = [];
+  for (const k of S.kpis.filter(k => k.ratio && k.good)) for (const d of drivers(k, S.dim))
+    if (d.chg != null && isFinite(d.cur) && d.chg * k.good < -0.15) out.push({g: d.g, metric: k.name, chg: d.chg, sev: -d.chg * k.good, cur: fmt(d.cur, k.kind), prev: fmt(d.prev, k.kind)});
+  return out.sort((a, b) => b.sev - a.sev);
+}
+function anomalies(m) {
+  const vals = S.days.map(x => m.calc(x.t));
+  const out = [];
+  const med = a => { const s = a.filter(isFinite).sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : NaN; };
+  // expected value = median of the same weekday over the previous 4 weeks; spread = MAD of the last 28 days' deviations
+  const exp = vals.map((_, i) => i >= 28 ? med([1, 2, 3, 4].map(k => vals[i - 7 * k])) : NaN);
+  for (let i = 56; i < vals.length; i++) {
+    const devs = []; for (let j = i - 28; j < i; j++) if (isFinite(exp[j])) devs.push(vals[j] - exp[j]);
+    const mad = med(devs.map(Math.abs)) || Math.abs(exp[i]) * .05 || 1;
+    const z = 0.6745 * (vals[i] - exp[i]) / mad;
+    if (isFinite(z) && Math.abs(z) > 4) out.push({d: S.days[i].d, v: vals[i], med: exp[i], z, i});
+  }
+  return out;
+}
+
+/* ---------- rendering ---------- */
+function spark(vals, good) {
+  const f = vals.filter(isFinite); if (f.length < 2) return '';
+  const mn = Math.min(...f), mx = Math.max(...f), w = 160, h = 30;
+  const pts = vals.map((v, i) => [i / (vals.length - 1) * w, h - 3 - (isFinite(v) ? (v - mn) / ((mx - mn) || 1) : 0) * (h - 6)]);
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="var(--cobi)" stroke-width="2" vector-effect="non-scaling-stroke" points="${pts.map(p => p.join(',')).join(' ')}"/></svg>`;
+}
+function renderTiles() {
+  $('tiles').innerHTML = S.kpis.map((k, i) => {
+    const dir = k.chg == null ? 'flat' : (k.chg * k.good > 0.005 ? 'up' : k.chg * k.good < -0.005 ? 'down' : 'flat');
+    const arrow = k.chg == null ? '' : k.chg >= 0 ? '▲' : '▼';
+    return `<button class="tile" data-i="${i}" aria-pressed="${k.id === S.metric}"><div class="k">${esc(k.name)}</div><div class="v">${esc(fmt(k.cur, k.kind))}</div><div class="d ${dir}">${arrow} ${esc(pctTxt(k.chg))} <span class="flat" style="font-weight:400">vs ${esc(fmt(k.prev, k.kind))}</span></div>${spark(S.weeks.map(t => k.calc(t)))}</button>`;
+  }).join('');
+}
+function renderHeadline() {
+  const W = S.W, main = S.kpis.find(k => k.id === S.metric) || S.kpis[0];
+  if (!main) return;
+  const d = S.dim ? drivers(main, S.dim) : [];
+  const lead = d.filter(x => Math.sign(x.delta) === Math.sign(main.cur - main.prev))[0];
+  const verb = main.chg == null ? 'changed' : main.chg >= 0 ? 'rose' : 'fell';
+  $('headline').textContent = `${main.name} ${verb} ${main.chg == null ? '' : Math.abs(main.chg * 100).toFixed(1) + '% '}${S.n === 1 ? 'last week' : `over the last ${S.n} weeks`}${lead ? `, led by ${lead.g}` : ''}`;
+  const worst = [...S.kpis].filter(k => k.chg != null && k.good).sort((a, b) => a.chg * a.good - b.chg * b.good)[0];
+  const seg = segmentWatch()[0];
+  $('subline').textContent = `${nice(W.start)} – ${nice(W.end)} compared with ${nice(W.pStart)} – ${nice(W.pEnd)}. ` +
+    (seg ? `Watch ${seg.g}: ${seg.metric} ${pctTxt(seg.chg)}.` : worst && worst.chg * worst.good < -0.05 ? `Watch ${worst.name}: ${pctTxt(worst.chg)}.` : 'No metric moved the wrong way by more than 5%.');
+}
+const ro = new ResizeObserver(() => drawTrend()); ro.observe($('trend'));
+function drawTrend() {
+  const svg = $('trend'); if (!S.days || !S.kpis) return;
+  const m = S.kpis.find(k => k.id === S.metric); if (!m) return;
+  const W = svg.clientWidth || 600, H = 300, pl = 54, pr = 10, pt = 10, pb = 26;
+  const vals = S.days.map(x => m.calc(x.t)), f = vals.filter(isFinite);
+  const avg = vals.map((_, i) => { const w = vals.slice(Math.max(0, i - 6), i + 1).filter(isFinite); return w.length ? w.reduce((a, b) => a + b, 0) / w.length : NaN; });
+  const mx = Math.max(...f) * 1.08, mn = Math.min(0, Math.min(...f));
+  const n = vals.length, bw = (W - pl - pr) / n;
+  const x = i => pl + i * bw, y = v => pt + (H - pt - pb) * (1 - (v - mn) / ((mx - mn) || 1));
+  const ticks = 4, grid = [];
+  for (let i = 0; i <= ticks; i++) { const v = mn + (mx - mn) * i / ticks; grid.push(`<line x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${pl - 6}" y="${y(v) + 4}" text-anchor="end">${esc(fmt(v, m.kind))}</text>`); }
+  const ci = S.days.findIndex(d => d.d >= S.W.start);
+  const shade = ci >= 0 ? `<rect x="${x(ci)}" y="${pt}" width="${W - pr - x(ci)}" height="${H - pt - pb}" fill="var(--cobi)" opacity=".08"/>` : '';
+  const bars = vals.map((v, i) => isFinite(v) ? `<rect x="${x(i)}" y="${y(Math.max(v, 0))}" width="${Math.max(1, bw - .6)}" height="${Math.abs(y(v) - y(0))}" fill="var(--cobi)" opacity=".22"/>` : '').join('');
+  const line = `<polyline fill="none" stroke="var(--cobi)" stroke-width="2.2" points="${avg.map((v, i) => isFinite(v) ? `${x(i) + bw / 2},${y(v)}` : '').join(' ')}"/>`;
+  const an = anomalies(m).map(a => `<circle cx="${x(a.i) + bw / 2}" cy="${y(a.v)}" r="5" fill="var(--down)" stroke="var(--bg)" stroke-width="2"><title>${esc(nice(a.d))}: ${esc(fmt(a.v, m.kind))}</title></circle>`).join('');
+  const months = []; let lastM = -1;
+  S.days.forEach((d, i) => { if (d.d.getMonth() !== lastM && d.d.getDate() <= 7) { lastM = d.d.getMonth(); months.push(i); } });
+  const step = Math.ceil(months.length / Math.max(2, Math.floor((W - pl) / 70)));
+  const xl = months.filter((_, j) => j % step === 0).map(i => `<text x="${x(i)}" y="${H - 8}">${esc(S.days[i].d.toLocaleDateString('en-US', {month: 'short'}))}</text>`).join('');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = grid.join('') + shade + bars + line + an + xl;
+  $('trendTitle').textContent = `${m.name}, daily`;
+}
+function renderDrivers() {
+  const m = S.kpis.find(k => k.id === S.metric);
+  if (!S.dim || !m) { $('bars').innerHTML = '<p class="note">Add a text column such as channel or region to see what drove the change.</p>'; $('drvNote').textContent = ''; return; }
+  const d = drivers(m, S.dim);
+  const mx = Math.max(...d.map(x => Math.abs(x.delta)), 1e-9);
+  $('drvTitle').textContent = `What drove ${m.name}`;
+  $('drvNote').textContent = m.ratio ? `Change in ${m.name} within each ${label(S.dim).toLowerCase()}.` : `Change by ${label(S.dim).toLowerCase()}, current vs previous period.`;
+  $('bars').innerHTML = d.map(x => {
+    const good = x.delta * m.good >= 0, w = Math.abs(x.delta) / mx * 50;
+    const pos = x.delta >= 0 ? `left:50%;width:${w}%` : `left:${50 - w}%;width:${w}%`;
+    const v = m.ratio ? pctTxt(x.chg) : (x.delta >= 0 ? '+' : '') + fmt(x.delta, m.kind);
+    return `<div class="bar"><span>${esc(x.g)}</span><span class="track"><b></b><i style="${pos};background:${good ? 'var(--up)' : 'var(--down)'}"></i></span><span class="num ${good ? 'up' : 'down'}">${esc(v)}</span></div>`;
+  }).join('');
+}
+function renderAnoms() {
+  const m = S.kpis.find(k => k.id === S.metric); const a = m ? anomalies(m).slice(-6).reverse() : [];
+  $('anoms').innerHTML = a.length ? a.map(x => `<li><b>${esc(x.d.toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric'}))}</b> — ${esc(m.name)} ${esc(fmt(x.v, m.kind))}, ${x.v > x.med ? 'above' : 'below'} the usual ${esc(fmt(x.med, m.kind))} (${esc(pctTxt((x.v - x.med) / Math.abs(x.med || 1)))})</li>`).join('')
+    : '<li>No unusual days for this metric.</li>';
+}
+function renderProfile() {
+  const role = c => c === S.date ? 'Date' : S.measures.includes(c) ? 'Metric (summed)' : S.dims.includes(c) ? 'Dimension (break-down)' : 'Ignored';
+  $('prof').innerHTML = S.cols.map(c => `<tr><td>${esc(c)}</td><td>${role(c)}</td><td>${esc(S.rows[0]?.[c] ?? '')}</td></tr>`).join('') +
+    S.ratios.map(r => `<tr><td>${esc(r.name)}</td><td>Ratio added: ${esc(r.n)} ÷ ${esc(r.d)}</td><td></td></tr>`).join('');
+  $('profNote').textContent = `${S.rows.length.toLocaleString('en-US')} rows from ${nice(S.minDate)}, ${S.minDate.getFullYear()} to ${nice(S.maxDate)}, ${S.maxDate.getFullYear()}.`;
+}
+function renderAll() { compute(); renderTiles(); renderHeadline(); drawTrend(); renderDrivers(); renderAnoms(); }
+
+/* ---------- report ---------- */
+function facts() {
+  const W = S.W, out = {period: `${dkey(W.start)} to ${dkey(W.end)}`, comparedWith: `${dkey(W.pStart)} to ${dkey(W.pEnd)}`, metrics: [], drivers: {}, anomalies: []};
+  for (const k of S.kpis) out.metrics.push({metric: k.name, current: fmt(k.cur, k.kind), previous: fmt(k.prev, k.kind), change: pctTxt(k.chg), higherIsBetter: k.good > 0});
+  out.segmentWarnings = segmentWatch().slice(0, 5).map(w => ({segment: w.g, metric: w.metric, current: w.cur, previous: w.prev, change: pctTxt(w.chg)}));
+  if (S.dim) for (const k of S.kpis.slice(0, 6)) out.drivers[k.name] = drivers(k, S.dim).slice(0, 4).map(d => ({[S.dim]: d.g, current: fmt(d.cur, k.kind), previous: fmt(d.prev, k.kind), change: pctTxt(d.chg)}));
+  const m = S.kpis.find(k => k.id === S.metric);
+  if (m) out.anomalies = anomalies(m).filter(a => a.d >= W.pStart).map(a => ({date: dkey(a.d), metric: m.name, value: fmt(a.v, m.kind), usual: fmt(a.med, m.kind)}));
+  return out;
+}
+function builtinReport() {
+  const F = facts(), K = S.kpis, W = S.W;
+  const good = K.filter(k => k.chg != null && k.good && k.chg * k.good > 0.03).sort((a, b) => Math.abs(b.chg) - Math.abs(a.chg));
+  const bad = K.filter(k => k.chg != null && k.good && k.chg * k.good < -0.03).sort((a, b) => Math.abs(b.chg) - Math.abs(a.chg));
+  const main = K.find(k => k.id === S.metric) || K[0];
+  const L = [];
+  L.push(`PERFORMANCE REPORT — ${nice(W.start)} to ${nice(W.end)} (vs ${nice(W.pStart)} to ${nice(W.pEnd)})`, '');
+  L.push('Summary');
+  L.push(`${main.name} was ${fmt(main.cur, main.kind)}, ${pctTxt(main.chg)} versus the previous ${S.n === 1 ? 'week' : S.n + ' weeks'}.` +
+         (good.length ? ` Improving: ${good.slice(0, 3).map(k => `${k.name} (${pctTxt(k.chg)})`).join(', ')}.` : '') +
+         (bad.length ? ` Getting worse: ${bad.slice(0, 3).map(k => `${k.name} (${pctTxt(k.chg)})`).join(', ')}.` : ' Nothing got materially worse.'), '');
+  if (S.dim) {
+    L.push(`Drivers by ${label(S.dim).toLowerCase()}`);
+    for (const k of [main, ...bad.filter(b => b !== main).slice(0, 2)]) {
+      const d = drivers(k, S.dim).slice(0, 3);
+      L.push(`• ${k.name}: ` + d.map(x => `${x.g} ${k.ratio ? pctTxt(x.chg) : (x.delta >= 0 ? '+' : '') + fmt(x.delta, k.kind)}`).join('; ') + '.');
+    }
+    L.push('');
+  }
+  const sw = segmentWatch();
+  if (sw.length) { L.push('Watch-outs'); sw.slice(0, 3).forEach(w => L.push(`• ${w.g}: ${w.metric} ${w.cur} vs ${w.prev} (${pctTxt(w.chg)}).`)); L.push(''); }
+  if (F.anomalies.length) { L.push('Unusual days'); F.anomalies.slice(-4).forEach(a => L.push(`• ${a.date}: ${a.metric} ${a.value} vs a usual ${a.usual}.`)); L.push(''); }
+  L.push('Suggested next steps');
+  const acts = [];
+  for (const w of sw.slice(0, 2)) {
+    if (/ROAS/.test(w.metric)) acts.push(`${w.g} ROAS fell to ${w.cur} (${pctTxt(w.chg)}): refresh creative, check frequency and CPMs, and hold budget there until it recovers.`);
+    else if (/CAC/.test(w.metric)) acts.push(`${w.g} CAC rose to ${w.cur} (${pctTxt(w.chg)}): move budget to channels acquiring customers more cheaply.`);
+    else acts.push(`${w.g}: ${w.metric} ${pctTxt(w.chg)} — investigate before the next report.`);
+  }
+  for (const k of bad.slice(0, 3)) {
+    if (sw.some(w => w.metric === k.name)) continue;
+    if (/ROAS/.test(k.name)) {
+      const d = S.dim ? drivers(k, S.dim).filter(x => x.chg != null && x.chg < -0.05).sort((a, b) => a.chg - b.chg)[0] : null;
+      acts.push(`ROAS fell ${pctTxt(k.chg)}${d ? `, worst in ${d.g} (${pctTxt(d.chg)})` : ''}: review creative fatigue, bids and audience overlap before adding budget.`);
+    } else if (/CAC/.test(k.name)) acts.push(`CAC rose ${pctTxt(k.chg)}: shift spend toward the channels with the lowest cost per new customer.`);
+    else if (/Conversion/.test(k.name)) acts.push(`Conversion rate fell ${pctTxt(k.chg)}: check checkout errors, page speed and stock-outs on top sellers.`);
+    else if (/order value/i.test(k.name)) acts.push(`Average order value fell ${pctTxt(k.chg)}: check discount depth and bundle offers.`);
+    else acts.push(`${k.name} moved the wrong way (${pctTxt(k.chg)}): look at the driver bars to find where it started.`);
+  }
+  if (F.anomalies.length) acts.push(`Confirm what happened on ${F.anomalies.slice(-1)[0].date} (outage, promotion or tracking issue) and note it for next week's comparison.`);
+  if (!acts.length) acts.push('Keep current plans; no metric needs action this period.');
+  acts.forEach(a => L.push('• ' + a));
+  return L.join('\n');
+}
+function showEngine() { $('engine').textContent = 'Written by the built-in analyst'; }
+function writeReport() { S.report = builtinReport(); $('reportText').textContent = S.report; showEngine(); }
+
+/* ---------- loading ---------- */
+function load(rows, name) {
+  const info = detect(rows);
+  if (!info.date || !info.measures.length) { $('status').textContent = 'Could not find a date column and at least one numeric column in that file.'; return; }
+  Object.assign(S, info, {name});
+  S.rows = rows.map(r => { const d = parseDate(r[info.date]); const v = {}; for (const m of info.measures) v[m] = num(r[m]); return {...r, _d: d, _k: d && dkey(d), _v: v}; }).filter(r => r._d);
+  S.minDate = S.rows.reduce((a, r) => r._d < a ? r._d : a, S.rows[0]._d); S.maxDate = S.rows.reduce((a, r) => r._d > a ? r._d : a, S.rows[0]._d);
+  const defs = metricDefs();
+  S.metric = (defs.find(d => /revenue|sales/i.test(d.id)) || defs[0]).id;
+  S.dim = info.dims[0] || null;
+  $('metric').innerHTML = defs.map(d => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('');
+  $('metric').value = S.metric;
+  $('dim').innerHTML = info.dims.length ? info.dims.map(d => `<option value="${esc(d)}">${esc(label(d))}</option>`).join('') : '<option value="">(no text columns)</option>';
+  $('srcname').textContent = name; $('status').textContent = '';
+  renderProfile(); renderAll();
+  S.report = builtinReport(); $('reportText').textContent = S.report; showEngine();
+}
+function simpleCsv(text) {   // fallback if the PapaParse CDN is unreachable: handles quoted fields
+  const rows = [], re = /("([^"]|"")*"|[^,\r\n]*)(,|\r?\n|$)/g; let row = [], m;
+  while ((m = re.exec(text)) && m[0] !== '') { let v = m[1]; if (v[0] === '"') v = v.slice(1, -1).replace(/""/g, '"'); row.push(v); if (m[3] !== ',') { rows.push(row); row = []; } }
+  const head = rows.shift() || []; return rows.filter(r => r.length === head.length).map(r => Object.fromEntries(head.map((h, i) => [h, r[i]])));
+}
+function parseText(text, name) {
+  const data = window.Papa ? Papa.parse(text.trim(), {header: true, skipEmptyLines: true}).data : simpleCsv(text.trim());
+  load(data, name);
+}
+async function loadSample() {
+  $('useSample').setAttribute('aria-pressed', 'true');
+  $('status').textContent = 'Loading sample data…';
+  try {
+    const res = await fetch('sample_store_data.csv');
+    const reader = res.body.getReader(); let got = 0; const chunks = [];
+    for (;;) { const {done, value} = await reader.read(); if (done) break; chunks.push(value); got += value.length; $('status').textContent = `Loading sample data… ${(got / 1024).toFixed(0)} KB`; }
+    parseText(new TextDecoder().decode(await new Blob(chunks).arrayBuffer()), 'sample_store_data.csv');
+  } catch (e) { $('status').textContent = 'Could not load the sample file. Upload a CSV instead.'; $('headline').textContent = 'Upload a CSV to build your report'; }
+}
+$('useSample').addEventListener('click', loadSample);
+$('file').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  $('useSample').setAttribute('aria-pressed', 'false'); $('status').textContent = `Reading ${f.name}…`;
+  f.text().then(t => parseText(t, f.name));
+});
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) { $('useSample').setAttribute('aria-pressed', 'false'); f.text().then(t => parseText(t, f.name)); } });
+$('period').addEventListener('change', e => { S.n = +e.target.value; renderAll(); });
+$('metric').addEventListener('change', e => { S.metric = e.target.value; renderAll(); });
+$('dim').addEventListener('change', e => { S.dim = e.target.value || null; renderAll(); });
+$('tiles').addEventListener('click', e => { const t = e.target.closest('.tile'); if (!t) return; S.metric = S.kpis[+t.dataset.i].id; $('metric').value = S.metric; renderAll(); });
+$('write').addEventListener('click', writeReport);
+$('copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('reportText').textContent); $('copy').textContent = 'Copied'; }
+  catch { $('copy').textContent = 'Select the text to copy'; }
+  setTimeout(() => $('copy').textContent = 'Copy', 1800);
+});
+showEngine();
+loadSample();
+}
+</script>
+<footer style="text-align:center;padding:22px 16px;font-size:13px;color:var(--mute)">Designed and built by Sarthak Anand. © 2026 Sarthak Anand. All rights reserved. Sample data is synthetic.</footer>
+</body>
+</html>
